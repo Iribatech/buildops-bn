@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import jwt from 'jsonwebtoken';
+import { JwtService } from '@nestjs/jwt';
 import nodemailer from 'nodemailer';
 import pg from 'pg';
 
@@ -21,6 +21,8 @@ if (!secret || !password || !from) {
   console.error('JWT_SECRET, SMTP_PASSWORD, and EMAIL_FROM must be set.');
   process.exit(1);
 }
+
+const tokens = new JwtService({ secret });
 
 const port = Number(setting('SMTP_PORT'));
 const transporter = nodemailer.createTransport({
@@ -59,9 +61,8 @@ let sent = 0;
 let failed = 0;
 
 for (const user of rows) {
-  const token = jwt.sign(
+  const token = tokens.sign(
     { sub: user.id, purpose: 'password_reset' },
-    secret,
     { expiresIn: 60 * 60, jwtid: randomUUID() },
   );
   const hash = createHash('sha256').update(token).digest('hex');
