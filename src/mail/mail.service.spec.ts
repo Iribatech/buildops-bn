@@ -151,4 +151,24 @@ describe('MailService', () => {
       },
     });
   });
+
+  it('treats blank SMTP settings as unset', async () => {
+    await createMailService({
+      SMTP_HOST: '  ',
+      SMTP_PORT: '',
+      SMTP_SECURE: '',
+      SMTP_USER: '',
+      SMTP_PASSWORD: 'fallback-password',
+    });
+
+    expect(mockCreateTransport).toHaveBeenLastCalledWith({
+      host: 'localhost',
+      port: 465,
+      secure: true,
+      auth: {
+        user: 'no-reply@example.com',
+        pass: 'fallback-password',
+      },
+    });
+  });
 });

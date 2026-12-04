@@ -12,9 +12,9 @@ export class MailService {
   private readonly transporter: Transporter;
 
   constructor(private readonly config: ConfigService) {
-    this.from = this.config.get<string>('EMAIL_FROM', 'no-reply@localhost');
+    this.from = this.setting('EMAIL_FROM') ?? 'no-reply@localhost';
 
-    if (!this.config.get<string>('SMTP_PASSWORD')) {
+    if (!this.setting('SMTP_PASSWORD')) {
       this.logger.warn(
         'SMTP_PASSWORD is not configured; email delivery will fail.',
       );
@@ -23,17 +23,25 @@ export class MailService {
     this.transporter = this.createTransport();
   }
 
-  private createTransport(): Transporter {
-    const rawPort = Number(this.config.get<string>('SMTP_PORT', '465'));
-    const port = Number.isInteger(rawPort) && rawPort > 0 ? rawPort : 465;
+  /** A blank env value is treated as unset, so a deploy that wrote `KEY=` still gets the default. */
+  private setting(key: string): string | undefined {
+    const value = this.config.get<string>(key)?.trim();
+    return value ? value : undefined;
+  }
 
-    const user = this.config.get<string>('SMTP_USER') || this.from;
-    const pass = this.config.get<string>('SMTP_PASSWORD', '');
+  private createTransport(): Transporter {
+    const rawPort = Number(this.setting('SMTP_PORT'));
+    const port = Number.isInteger(rawPort) && rawPort > 0 ? rawPort : 465;
+    // Unset means implicit TLS, which is what port 465 requires. An empty
+    // `SMTP_SECURE=` used to become false and then fail the handshake.
+    const secure = (this.setting('SMTP_SECURE') ?? 'true') === 'true';
+    const user = this.setting('SMTP_USER') || this.from;
+    const pass = this.setting('SMTP_PASSWORD');
 
     return nodemailer.createTransport({
-      host: this.config.get<string>('SMTP_HOST', 'localhost'),
+      host: this.setting('SMTP_HOST') ?? 'localhost',
       port,
-      secure: this.config.get<string>('SMTP_SECURE', 'true') === 'true',
+      secure,
       ...(user && pass ? { auth: { user, pass } } : {}),
     });
   }

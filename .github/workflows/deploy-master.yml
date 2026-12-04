@@ -110,6 +110,18 @@ jobs:
           SMTP_USER: ${{ vars.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
         run: |
+          missing=""
+          [ -n "$EMAIL_FROM" ] || missing="$missing EMAIL_FROM"
+          [ -n "$SMTP_HOST" ] || missing="$missing SMTP_HOST"
+          [ -n "$SMTP_PORT" ] || missing="$missing SMTP_PORT"
+          [ -n "$SMTP_SECURE" ] || missing="$missing SMTP_SECURE"
+          [ -n "$SMTP_USER" ] || missing="$missing SMTP_USER"
+          [ -n "$SMTP_PASSWORD" ] || missing="$missing SMTP_PASSWORD"
+          if [ -n "$missing" ]; then
+            echo "ERROR: refusing to rewrite /var/www/buildops/.env. These GitHub settings are empty:$missing"
+            echo "Set the repository variables and the SMTP_PASSWORD secret. The server file was not changed."
+            exit 1
+          fi
           ssh prod 'cat > /tmp/buildops-smtp.env' <<EOF
           EMAIL_FROM=$EMAIL_FROM
           SMTP_HOST=$SMTP_HOST
@@ -121,10 +133,10 @@ jobs:
           ssh prod '
             set -euo pipefail
             file=/var/www/buildops/.env
-            for key in EMAIL_FROM SMTP_HOST SMTP_PORT SMTP_SECURE SMTP_USER SMTP_PASSWORD BREVO_API_KEY; do
-              sed -i "/^${key}=/d" "$file"
-            done
-            cat /tmp/buildops-smtp.env >> "$file"
+            tmp=$(mktemp)
+            grep -vE "^(EMAIL_FROM|SMTP_HOST|SMTP_PORT|SMTP_SECURE|SMTP_USER|SMTP_PASSWORD)=" "$file" > "$tmp" || true
+            cat /tmp/buildops-smtp.env >> "$tmp"
+            mv "$tmp" "$file"
             chmod 600 "$file"
             rm -f /tmp/buildops-smtp.env
           '

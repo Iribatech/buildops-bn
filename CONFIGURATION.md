@@ -123,9 +123,9 @@ and subscribe at least to `checkout.session.completed` and
 | --- | --- | --- | --- |
 | `APP_BASE_URL` | unset | No | Public frontend origin used to build verification, reset and invitation links. Point it at the frontend, not the raw API, so links open a real page. |
 | `EMAIL_FROM` | `no-reply@localhost` | No | Sender address, optionally with a display name. It must be accepted by the SMTP server. |
-| `SMTP_HOST` | `localhost` | No | SMTP host. Use `smtp.gmail.com` for Gmail. |
+| `SMTP_HOST` | `localhost` | No | SMTP host. A blank value is unset and uses this default. Use `smtp.gmail.com` for Gmail. |
 | `SMTP_PORT` | `465` | No | SMTP port. An empty or invalid value falls back to `465`. |
-| `SMTP_SECURE` | `true` | No | `true` for implicit TLS (Gmail port 465), `false` for STARTTLS. |
+| `SMTP_SECURE` | `true` | No | `true` for implicit TLS (Gmail port 465), `false` for STARTTLS. A blank value uses the default, so it does not turn TLS off. |
 | `SMTP_USER` | `EMAIL_FROM` | No | SMTP login. For Gmail, the full account address. |
 | `SMTP_PASSWORD` | unset | No | SMTP password. For Gmail, an app password rather than the account password. |
 
