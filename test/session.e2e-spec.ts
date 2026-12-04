@@ -36,7 +36,10 @@ describe('session security (e2e)', () => {
   let app: INestApplication;
   let server: ReturnType<INestApplication['getHttpServer']>;
   let dataSource: DataSource;
-  let throttleStorage: { storage: Map<string, unknown>; hitExpirations: Map<string, unknown> };
+  let throttleStorage: {
+    storage: Map<string, unknown>;
+    hitExpirations: Map<string, unknown>;
+  };
 
   const mailTokens: { verify?: string; reset?: string } = {};
 
@@ -66,7 +69,9 @@ describe('session security (e2e)', () => {
 
     server = app.getHttpServer();
     dataSource = app.get(DataSource);
-    throttleStorage = app.get(ThrottlerStorage) as unknown as typeof throttleStorage;
+    throttleStorage = app.get(
+      ThrottlerStorage,
+    ) as unknown as typeof throttleStorage;
 
     await resetDatabase(dataSource);
   });
@@ -108,7 +113,8 @@ describe('session security (e2e)', () => {
 
     const response = await pending.expect(201);
 
-    const setCookie = (response.headers['set-cookie'] ?? []) as unknown as string[];
+    const setCookie = (response.headers['set-cookie'] ??
+      []) as unknown as string[];
     const valueOf = (name: string): string => {
       const found = setCookie.find((entry) => entry.startsWith(`${name}=`));
       if (!found) {
@@ -137,16 +143,18 @@ describe('session security (e2e)', () => {
 
   /** Live rows for a user, straight from the table rather than through the API. */
   const rowsFor = async (email: string) =>
-    (
-      await dataSource.query(
-        `SELECT rt.revoked_at, rt.revoked_reason, rt.family_id
+    (await dataSource.query(
+      `SELECT rt.revoked_at, rt.revoked_reason, rt.family_id
          FROM refresh_tokens rt
          JOIN users u ON u.id = rt.user_id
          WHERE u.email = $1
          ORDER BY rt.created_at`,
-        [email],
-      )
-    ) as Array<{ revoked_at: Date | null; revoked_reason: string | null; family_id: string }>;
+      [email],
+    )) as Array<{
+      revoked_at: Date | null;
+      revoked_reason: string | null;
+      family_id: string;
+    }>;
 
   it('stores only a hash of the refresh token, never the token itself', async () => {
     const session = await registerVerified('hash-owner@example.com');
@@ -169,7 +177,8 @@ describe('session security (e2e)', () => {
       .post(api('/auth/login'))
       .send({ email: 'flags-owner@example.com', password: 'password123' });
 
-    const setCookie = (response.headers['set-cookie'] ?? []) as unknown as string[];
+    const setCookie = (response.headers['set-cookie'] ??
+      []) as unknown as string[];
     const rt = setCookie.find((entry) => entry.startsWith('rt=')) ?? '';
     const csrf = setCookie.find((entry) => entry.startsWith('csrf=')) ?? '';
 
@@ -194,7 +203,8 @@ describe('session security (e2e)', () => {
 
     const rotated = await refresh(session).expect(201);
 
-    const setCookie = (rotated.headers['set-cookie'] ?? []) as unknown as string[];
+    const setCookie = (rotated.headers['set-cookie'] ??
+      []) as unknown as string[];
     const next = setCookie
       .find((entry) => entry.startsWith('rt='))!
       .split(';')[0]
@@ -250,7 +260,9 @@ describe('session security (e2e)', () => {
     // The family must never hold two live tokens, whatever the interleaving was.
     // If it did, the winner's next refresh would look like a replay and the
     // session would be destroyed by nothing more than two tabs waking at once.
-    const live = (await rowsFor(session.email)).filter((row) => row.revoked_at === null);
+    const live = (await rowsFor(session.email)).filter(
+      (row) => row.revoked_at === null,
+    );
     expect(live).toHaveLength(0);
 
     // And no orphan replacement was left behind by the losing attempt.
@@ -262,12 +274,13 @@ describe('session security (e2e)', () => {
     );
     // Exactly one row was ever created beyond the original: the winner's.
     expect(hashes).toHaveLength(all.length);
-    expect(new Set(hashes.map((row: { token_hash: string }) => row.token_hash)).size).toBe(
-      all.length,
-    );
+    expect(
+      new Set(hashes.map((row: { token_hash: string }) => row.token_hash)).size,
+    ).toBe(all.length);
   });
 
-  it('refuses a session that has simply expired', async () => {    const session = await registerVerified('expiry-owner@example.com');
+  it('refuses a session that has simply expired', async () => {
+    const session = await registerVerified('expiry-owner@example.com');
 
     await dataSource.query(
       `UPDATE refresh_tokens SET expires_at = now() - interval '1 minute'
@@ -332,7 +345,11 @@ describe('session security (e2e)', () => {
 
     await request(server)
       .post(api('/auth/reset-password'))
-      .send({ token: mailTokens.reset, password: 'resetPassword1' })
+      .send({
+        email: session.email,
+        otp: mailTokens.reset,
+        password: 'resetPassword1',
+      })
       .expect(201);
 
     const rows = await rowsFor(session.email);
@@ -358,7 +375,9 @@ describe('session security (e2e)', () => {
       .expect(200);
 
     expect(listed.body).toHaveLength(2);
-    expect(listed.body.filter((s: { isCurrent: boolean }) => s.isCurrent)).toHaveLength(1);
+    expect(
+      listed.body.filter((s: { isCurrent: boolean }) => s.isCurrent),
+    ).toHaveLength(1);
 
     // Refreshing a session must not make it appear twice: the listing is
     // families, and rotation moves the live row within one family.
@@ -368,14 +387,18 @@ describe('session security (e2e)', () => {
       .set('Authorization', `Bearer ${phone.accessToken}`)
       .expect(200);
     expect(afterRefresh.body).toHaveLength(2);
-    expect(afterRefresh.body.filter((s: { isCurrent: boolean }) => s.isCurrent)).toHaveLength(1);
+    expect(
+      afterRefresh.body.filter((s: { isCurrent: boolean }) => s.isCurrent),
+    ).toHaveLength(1);
 
     // The two entries are distinguishable, which is the only reason this page is
     // worth showing a customer who has come back to ask "what am I signed in on".
     const ids = afterRefresh.body.map((s: { id: string }) => s.id);
     expect(new Set(ids).size).toBe(2);
 
-    const agents = afterRefresh.body.map((s: { userAgent: string | null }) => s.userAgent);
+    const agents = afterRefresh.body.map(
+      (s: { userAgent: string | null }) => s.userAgent,
+    );
     expect(agents).toContain('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)');
   });
 

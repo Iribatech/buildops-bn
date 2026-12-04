@@ -263,12 +263,12 @@ export class AuthController {
   @ApiOperation({
     summary: 'Request password reset',
     description:
-      'Sends a password reset link by email. Always responds with the same success message whether or not the account exists. Outside production the response for an existing account also carries `resetToken`/`resetLink` and the `emailSent`/`emailError` outcome of the send.',
+      'Sends a 6-digit reset code by email. The code expires 60 seconds after it is issued. Always responds with the same success message whether or not the account exists. Outside production the response for an existing account also carries `otp` and the `emailSent`/`emailError` outcome of the send.',
   })
   @ApiResponse({
     status: 201,
     description:
-      'Reset link sent; outside production also the reset token, link and send outcome for an existing account',
+      'Reset code sent; outside production also the code and send outcome for an existing account',
     type: ForgotPasswordResponseDto,
   })
   @ApiErrors(400)
@@ -280,7 +280,8 @@ export class AuthController {
   @Throttle({ auth: { limit: 5, ttl: 900000 } })
   @ApiOperation({
     summary: 'Reset password',
-    description: 'Resets the password using a token received by email.',
+    description:
+      'Resets the password using the email address and the 6-digit code from the reset email.',
   })
   @ApiResponse({
     status: 201,
@@ -290,7 +291,7 @@ export class AuthController {
   @ApiResponse({
     status: 400,
     description:
-      'Invalid or expired reset token, or the new password breaks the password rules. Reset tokens expire 1 h after they are issued.',
+      'Invalid or expired reset code, or the new password breaks the password rules. The code expires 60 seconds after it is issued and is single-use.',
     type: ErrorResponseDto,
   })
   resetPassword(@Body() dto: ResetPasswordDto) {
@@ -300,24 +301,28 @@ export class AuthController {
   @Get('reset-password')
   @Throttle({ auth: { limit: 20, ttl: 900000 } })
   @ApiOperation({
-    summary: 'Check a password-reset token',
+    summary: 'Check a password-reset code',
     description:
-      'Validates a reset token without consuming it, so opening the emailed link in a browser answers 200 while the token is still usable instead of 404. It never resets anything: changing the password still requires POST /auth/reset-password with the new password.',
+      'Validates a reset code without consuming it. Changing the password still requires POST /auth/reset-password with the email, the code and the new password.',
   })
   @ApiQuery({
-    name: 'token',
+    name: 'email',
     required: true,
-    description:
-      'Reset token received by email. The frontend should read `?token=` and call this endpoint.',
+    description: 'Account email the code was sent to.',
+  })
+  @ApiQuery({
+    name: 'otp',
+    required: true,
+    description: 'Six-digit code from the reset email.',
   })
   @ApiResponse({
     status: 200,
-    description: 'Reset token is valid',
+    description: 'Reset code is valid',
     type: MessageResponseDto,
   })
   @ApiErrors(400)
-  checkResetToken(@Query('token') token: string) {
-    return this.authService.validateResetToken(token);
+  checkResetToken(@Query('email') email: string, @Query('otp') otp: string) {
+    return this.authService.validateResetToken(email, otp);
   }
 
   @BearerProfile()

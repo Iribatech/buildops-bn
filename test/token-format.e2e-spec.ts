@@ -207,13 +207,9 @@ describe('token format (e2e)', () => {
     expect(payload.jti).toEqual(expect.any(String));
   });
 
-  it('issues the password reset token as a purpose-bound JWT', () => {
-    expect(mail.reset).toMatch(JWT_SHAPE);
-    expect(mail.reset).not.toMatch(OPAQUE_64_HEX);
-
-    const payload = decode(mail.reset!);
-    expect(payload.purpose).toBe('password_reset');
-    expect(payload.sub).toBe(decode(accessToken).sub);
+  it('issues the password reset code as a 6-digit OTP', () => {
+    expect(mail.reset).toMatch(/^\d{6}$/);
+    expect(mail.reset).not.toMatch(JWT_SHAPE);
   });
 
   it('issues the invitation token as a purpose-bound JWT', () => {
@@ -277,7 +273,11 @@ describe('token format (e2e)', () => {
     // the row lookup finding nothing.
     await request(server)
       .post(api('/auth/reset-password'))
-      .send({ token: mail.verify, password: 'password123' })
+      .send({
+        email: userEmail,
+        otp: '000000',
+        password: 'password123',
+      })
       .expect(400);
 
     await request(server)
@@ -287,7 +287,11 @@ describe('token format (e2e)', () => {
 
     await request(server)
       .post(api('/auth/reset-password'))
-      .send({ token: mail.invitation, password: 'password123' })
+      .send({
+        email: userEmail,
+        otp: '111111',
+        password: 'password123',
+      })
       .expect(400);
 
     await request(server)

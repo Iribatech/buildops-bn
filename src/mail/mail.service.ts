@@ -59,14 +59,12 @@ export class MailService {
     });
   }
 
-  async sendResetPasswordEmail(email: string, token: string): Promise<void> {
-    const link = buildEmailLink(this.baseUrl, 'reset-password', token);
-
+  async sendResetPasswordEmail(email: string, otp: string): Promise<void> {
     await this.send({
       to: email,
       subject: 'Reset your password',
       html: this.resetTemplate({
-        link,
+        otp,
         email,
       }),
     });
@@ -217,10 +215,10 @@ export class MailService {
   }
 
   private resetTemplate({
-    link,
+    otp,
     email,
   }: {
-    link: string;
+    otp: string;
     email: string;
   }): string {
     return `<!doctype html>
@@ -255,28 +253,20 @@ export class MailService {
                 >
                   Hi, we received a request to reset the password for
                   <strong>${email}</strong>.
-                  Click the button below to choose a new password.
+                  Enter this code to choose a new password.
                 </p>
 
-                <a
-                  href="${link}"
-                  style="display:inline-block; background:#ef4444; color:#ffffff; text-decoration:none; font-size:15px; font-weight:600; padding:12px 24px; border-radius:6px;"
+                <p
+                  style="margin:0 0 24px; font-size:32px; letter-spacing:8px; font-weight:700; color:#1a1a2e;"
                 >
-                  Reset password
-                </a>
+                  ${otp}
+                </p>
 
                 <p
-                  style="margin:24px 0 0; font-size:13px; color:#8a8a9a; line-height:1.5;"
+                  style="margin:0; font-size:13px; color:#8a8a9a; line-height:1.5;"
                 >
-                  This link will expire in 1 hour.
+                  This code expires in 60 seconds.
                   If you did not request a password reset, you can safely ignore this email.
-                </p>
-
-                <p
-                  style="margin:16px 0 0; font-size:13px; color:#8a8a9a;"
-                >
-                  Or paste this link into your browser:<br/>
-                  <span style="color:#4a4a5a;">${link}</span>
                 </p>
               </td>
             </tr>

@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { compare, hash } from 'bcryptjs';
+import { randomInt, timingSafeEqual } from 'node:crypto';
 import { UserService } from '../user/user.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { buildEmailLink } from '../mail/mail.links.js';
@@ -26,7 +27,8 @@ import type { SessionClient } from './session.service.js';
 import { SignedTokens, hashToken } from './signed-tokens.js';
 
 const VERIFICATION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
-const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
+const RESET_OTP_TTL_MS = 60 * 1000;
+const RESET_OTP_PATTERN = /^\d{6}$/;
 
 /** What one email attempt did, reported outside production only. */
 type EmailDelivery = Partial<{ emailSent: boolean; emailError: string }>;
@@ -38,8 +40,7 @@ type EmailDelivery = Partial<{ emailSent: boolean; emailError: string }>;
 type EmailExtras = Partial<{
   verificationToken: string;
   verificationLink: string;
-  resetToken: string;
-  resetLink: string;
+  otp: string;
   emailSent: boolean;
   emailError: string;
 }>;
@@ -151,11 +152,7 @@ export class AuthService {
     }
 
     return {
-      access_token: this.signToken(
-        user.id,
-        user.email,
-        result.record.familyId,
-      ),
+      access_token: this.signToken(user.id, user.email, result.record.familyId),
       session: {
         token: result.token,
         familyId: result.record.familyId,
@@ -188,7 +185,10 @@ export class AuthService {
    * sign-out-everywhere would not stop anyone holding one.
    */
   async logoutAll(userId: string): Promise<{ message: string }> {
-    const revoked = await this.sessionService.revokeAllForUser(userId, 'logout_all');
+    const revoked = await this.sessionService.revokeAllForUser(
+      userId,
+      'logout_all',
+    );
     return { message: `Logged out of ${revoked} session(s)` };
   }
 
@@ -348,75 +348,44 @@ export class AuthService {
     dto: ForgotPasswordDto,
   ): Promise<{ message: string } & EmailExtras> {
     const message =
-      'If an account with that email exists, a reset link was sent';
+      'If an account with that email exists, a reset code was sent';
 
     const user = await this.userService.findByEmail(dto.email);
     if (!user) {
       // The same answer either way: a caller must not be able to tell an
       // address that exists from one that does not, so this branch can never
-      // carry a token.
+      // carry a code.
       return { message };
     }
 
-    const signed = this.signed.sign(
-      'password_reset',
-      { sub: user.id },
-      RESET_TOKEN_TTL_MS,
-    );
+    const otp = randomInt(0, 1_000_000).toString().padStart(6, '0');
     await this.userService.setResetToken(
       user.id,
-      signed.hash,
-      new Date(Date.now() + RESET_TOKEN_TTL_MS),
+      hashToken(otp),
+      new Date(Date.now() + RESET_OTP_TTL_MS),
     );
     const delivery = await this.dispatchEmail(() =>
-      this.mailService.sendResetPasswordEmail(user.email, signed.token),
+      this.mailService.sendResetPasswordEmail(user.email, otp),
     );
 
-    return { message, ...this.emailExtras('reset', signed.token, delivery) };
+    return { message, ...this.emailExtras('reset', otp, delivery) };
   }
 
   /**
-   * Checks a reset token without consuming it, so following the emailed link
-   * in a browser answers `200` while the token is still usable rather than
-   * `404`. The password change itself stays on `POST /auth/reset-password`.
+   * Checks a reset code without consuming it. Changing the password stays on
+   * `POST /auth/reset-password`.
    */
-  async validateResetToken(token: string) {
-    if (!token) {
-      throw new BadRequestException(
-        'Reset token is required. Read it from the ?token= link sent by email.',
-      );
-    }
-
-    if (!this.signed.verify('password_reset', token)) {
-      throw new BadRequestException('Invalid or expired reset token');
-    }
-
-    const user = await this.userService.findByResetToken(hashToken(token));
-    if (
-      !user ||
-      (user.resetTokenExpires && user.resetTokenExpires.getTime() < Date.now())
-    ) {
-      throw new BadRequestException('Invalid or expired reset token');
-    }
+  async validateResetToken(email: string, otp: string) {
+    await this.findUserForResetOtp(email, otp);
 
     return {
       message:
-        'Reset token is valid. POST a new password with this token to /auth/reset-password to choose one.',
+        'Reset code is valid. POST the email, this code and a new password to /auth/reset-password to choose one.',
     };
   }
 
   async resetPassword(dto: ResetPasswordDto) {
-    if (!this.signed.verify('password_reset', dto.token)) {
-      throw new BadRequestException('Invalid or expired reset token');
-    }
-
-    const user = await this.userService.findByResetToken(hashToken(dto.token));
-    if (
-      !user ||
-      (user.resetTokenExpires && user.resetTokenExpires.getTime() < Date.now())
-    ) {
-      throw new BadRequestException('Invalid or expired reset token');
-    }
+    const user = await this.findUserForResetOtp(dto.email, dto.otp);
 
     await this.userService.updatePassword(user.id, dto.password);
 
@@ -501,15 +470,49 @@ export class AuthService {
       return {};
     }
 
+    if (kind === 'reset') {
+      return { otp: token, ...delivery };
+    }
+
     const link = buildEmailLink(
       this.config.get<string>('APP_BASE_URL'),
-      kind === 'verification' ? 'verify-email' : 'reset-password',
+      'verify-email',
       token,
     );
 
-    return kind === 'verification'
-      ? { verificationToken: token, verificationLink: link, ...delivery }
-      : { resetToken: token, resetLink: link, ...delivery };
+    return { verificationToken: token, verificationLink: link, ...delivery };
+  }
+
+  /**
+   * The same refusal for a missing account, a wrong code and an expired code.
+   * A 6-digit code is short enough that the answer must not say which of those
+   * happened.
+   */
+  private async findUserForResetOtp(email: string, otp: string): Promise<User> {
+    const user = email ? await this.userService.findByEmail(email) : null;
+    const expires = user?.resetTokenExpires?.getTime() ?? 0;
+    if (
+      !user ||
+      !this.otpMatches(user.resetToken, otp) ||
+      expires <= Date.now()
+    ) {
+      throw new BadRequestException('Invalid or expired reset code');
+    }
+
+    return user;
+  }
+
+  private otpMatches(storedHash: string | null, otp: string): boolean {
+    if (!storedHash || !RESET_OTP_PATTERN.test(otp)) {
+      return false;
+    }
+
+    const actual = hashToken(otp);
+    if (storedHash.length !== actual.length) {
+      return false;
+    }
+
+    return timingSafeEqual(Buffer.from(storedHash), Buffer.from(actual));
   }
 
   /**
@@ -521,11 +524,7 @@ export class AuthService {
    * able to check whether the session behind it is still alive. The strategy
    * does that on every request.
    */
-  private signToken(
-    userId: string,
-    email: string,
-    sid: string,
-  ): string {
+  private signToken(userId: string, email: string, sid: string): string {
     return this.jwtService.sign({ sub: userId, email, sid });
   }
 }

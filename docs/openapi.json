@@ -455,7 +455,7 @@
     },
     "/auth/forgot-password": {
       "post": {
-        "description": "Sends a password reset link by email. Always responds with the same success message whether or not the account exists. Outside production the response for an existing account also carries `resetToken`/`resetLink` and the `emailSent`/`emailError` outcome of the send.",
+        "description": "Sends a 6-digit reset code by email. The code expires 60 seconds after it is issued. Always responds with the same success message whether or not the account exists. Outside production the response for an existing account also carries `otp` and the `emailSent`/`emailError` outcome of the send.",
         "operationId": "AuthController_forgotPassword",
         "parameters": [],
         "requestBody": {
@@ -470,7 +470,7 @@
         },
         "responses": {
           "201": {
-            "description": "Reset link sent; outside production also the reset token, link and send outcome for an existing account",
+            "description": "Reset code sent; outside production also the code and send outcome for an existing account",
             "content": {
               "application/json": {
                 "schema": {
@@ -508,7 +508,7 @@
     },
     "/auth/reset-password": {
       "post": {
-        "description": "Resets the password using a token received by email.",
+        "description": "Resets the password using the email address and the 6-digit code from the reset email.",
         "operationId": "AuthController_resetPassword",
         "parameters": [],
         "requestBody": {
@@ -533,7 +533,7 @@
             }
           },
           "400": {
-            "description": "Invalid or expired reset token, or the new password breaks the password rules. Reset tokens expire 1 h after they are issued.",
+            "description": "Invalid or expired reset code, or the new password breaks the password rules. The code expires 60 seconds after it is issued and is single-use.",
             "content": {
               "application/json": {
                 "schema": {
@@ -559,14 +559,23 @@
         ]
       },
       "get": {
-        "description": "Validates a reset token without consuming it, so opening the emailed link in a browser answers 200 while the token is still usable instead of 404. It never resets anything: changing the password still requires POST /auth/reset-password with the new password.",
+        "description": "Validates a reset code without consuming it. Changing the password still requires POST /auth/reset-password with the email, the code and the new password.",
         "operationId": "AuthController_checkResetToken",
         "parameters": [
           {
-            "name": "token",
+            "name": "email",
             "required": true,
             "in": "query",
-            "description": "Reset token received by email. The frontend should read `?token=` and call this endpoint.",
+            "description": "Account email the code was sent to.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "otp",
+            "required": true,
+            "in": "query",
+            "description": "Six-digit code from the reset email.",
             "schema": {
               "type": "string"
             }
@@ -574,7 +583,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Reset token is valid",
+            "description": "Reset code is valid",
             "content": {
               "application/json": {
                 "schema": {
@@ -604,7 +613,7 @@
             }
           }
         },
-        "summary": "Check a password-reset token",
+        "summary": "Check a password-reset code",
         "tags": [
           "auth"
         ]
@@ -23618,17 +23627,12 @@
         "properties": {
           "message": {
             "type": "string",
-            "example": "If an account with that email exists, a reset link was sent"
+            "example": "If an account with that email exists, a reset code was sent"
           },
-          "resetToken": {
+          "otp": {
             "type": "string",
-            "description": "Raw reset token. Present outside production only, for an existing account; never for an unknown email, which keeps the response indistinguishable.",
-            "example": "9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c"
-          },
-          "resetLink": {
-            "type": "string",
-            "description": "The full reset link, ready to open. Present outside production only.",
-            "example": "http://localhost:3000/api/v1/auth/reset-password?token=9b8c7d6e…"
+            "description": "Six-digit reset code. Present outside production only, for an existing account; never for an unknown email, which keeps the response indistinguishable. It expires 60 seconds after it is issued.",
+            "example": "048215"
           },
           "emailSent": {
             "type": "boolean",
@@ -23648,10 +23652,14 @@
       "ResetPasswordDto": {
         "type": "object",
         "properties": {
-          "token": {
+          "email": {
             "type": "string",
-            "description": "Password reset token received by email",
-            "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MmQ…c5Vw"
+            "example": "someone@gmail.com"
+          },
+          "otp": {
+            "type": "string",
+            "description": "Six-digit code from the reset email. It expires 60 seconds after it is sent.",
+            "example": "048215"
           },
           "password": {
             "type": "string",
@@ -23660,7 +23668,8 @@
           }
         },
         "required": [
-          "token",
+          "email",
+          "otp",
           "password"
         ]
       },

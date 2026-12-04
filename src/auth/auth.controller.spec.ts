@@ -35,7 +35,11 @@ describe('AuthController', () => {
    * code and not a body field.
    */
   const fakeResponse = () =>
-    ({ status: jest.fn(), cookie: jest.fn(), clearCookie: jest.fn() }) as unknown as Response;
+    ({
+      status: jest.fn(),
+      cookie: jest.fn(),
+      clearCookie: jest.fn(),
+    }) as unknown as Response;
 
   const accessToken = {
     access_token: 'signed-token',
@@ -59,7 +63,7 @@ describe('AuthController', () => {
       })),
 
       forgotPassword: jest.fn(async () => ({
-        message: 'If an account with that email exists, a reset link was sent',
+        message: 'If an account with that email exists, a reset code was sent',
       })),
 
       resetPassword: jest.fn(async () => ({
@@ -86,7 +90,9 @@ describe('AuthController', () => {
 
       logout: jest.fn(async () => ({ message: 'Logged out' })),
 
-      logoutAll: jest.fn(async () => ({ message: 'Logged out of 1 session(s)' })),
+      logoutAll: jest.fn(async () => ({
+        message: 'Logged out of 1 session(s)',
+      })),
 
       sessions: jest.fn(async () => []),
     };
@@ -139,8 +145,7 @@ describe('AuthController', () => {
     const res = fakeResponse();
 
     const result = await controller.login(dto, res, {
-      header: (name: string) =>
-        name === 'user-agent' ? 'jest' : undefined,
+      header: (name: string) => (name === 'user-agent' ? 'jest' : undefined),
       ip: '127.0.0.1',
     } as never);
 
@@ -212,13 +217,14 @@ describe('AuthController', () => {
     expect(authService.forgotPassword).toHaveBeenCalledWith(dto);
 
     expect(result).toEqual({
-      message: 'If an account with that email exists, a reset link was sent',
+      message: 'If an account with that email exists, a reset code was sent',
     });
   });
 
   it('delegates resetPassword to the auth service', async () => {
     const dto = {
-      token: 'reset-token',
+      email: 'test@example.com',
+      otp: '048215',
       password: 'new-password',
     };
 
@@ -231,10 +237,16 @@ describe('AuthController', () => {
     });
   });
 
-  it('delegates checkResetToken to the auth service with the query token', async () => {
-    const result = await controller.checkResetToken('reset-token');
+  it('delegates checkResetToken to the auth service with the query code', async () => {
+    const result = await controller.checkResetToken(
+      'test@example.com',
+      '048215',
+    );
 
-    expect(authService.validateResetToken).toHaveBeenCalledWith('reset-token');
+    expect(authService.validateResetToken).toHaveBeenCalledWith(
+      'test@example.com',
+      '048215',
+    );
 
     expect(result).toEqual({
       message: 'Reset token is valid.',

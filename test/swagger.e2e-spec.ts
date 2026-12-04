@@ -788,7 +788,7 @@ describe('Swagger documentation (e2e)', () => {
         .expect(201);
 
       expect(res.body).toEqual({
-        message: 'If an account with that email exists, a reset link was sent',
+        message: 'If an account with that email exists, a reset code was sent',
       });
     });
   });
@@ -823,7 +823,8 @@ describe('Swagger documentation (e2e)', () => {
       await request(server)
         .post('/auth/reset-password')
         .send({
-          token: reset,
+          email: 'nora@example.com',
+          otp: reset,
           password: 'newPassword123!',
         })
         .expect(201)
@@ -852,7 +853,8 @@ describe('Swagger documentation (e2e)', () => {
       await request(server)
         .post('/auth/reset-password')
         .send({
-          token: 'not-a-real-token',
+          email: 'nora@example.com',
+          otp: '000000',
           password: 'newPassword123!',
         })
         .expect(400);
@@ -886,13 +888,16 @@ describe('Swagger documentation (e2e)', () => {
       // Opening the emailed link is a check, not the reset itself...
       await request(server)
         .get('/auth/reset-password')
-        .query({ token: reset })
+        .query({ email: 'gina@example.com', otp: reset })
         .expect(200);
 
-      // ...so the token still works afterwards.
       await request(server)
         .post('/auth/reset-password')
-        .send({ token: reset, password: 'newPassword123!' })
+        .send({
+          email: 'gina@example.com',
+          otp: reset,
+          password: 'newPassword123!',
+        })
         .expect(201);
     });
   });

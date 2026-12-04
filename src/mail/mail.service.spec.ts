@@ -107,9 +107,8 @@ describe('MailService', () => {
 
     expect(payload.subject).toBe('Reset your password');
 
-    expect(payload.html).toContain(
-      'http://localhost:3000/api/v1/auth/reset-password?token=token-abc',
-    );
+    expect(payload.html).toContain('token-abc');
+    expect(payload.html).toContain('60 seconds');
   });
 
   it('throws when Nodemailer fails to send an email', async () => {

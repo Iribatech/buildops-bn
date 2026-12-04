@@ -77,24 +77,17 @@ export class RegisterResponseDto {
 
 export class ForgotPasswordResponseDto {
   @ApiProperty({
-    example: 'If an account with that email exists, a reset link was sent',
+    example: 'If an account with that email exists, a reset code was sent',
   })
   message: string;
 
   /** Present outside production only, and only for an existing account. */
   @ApiPropertyOptional({
     description:
-      'Raw reset token. Present outside production only, for an existing account; never for an unknown email, which keeps the response indistinguishable.',
-    example: '9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c',
+      'Six-digit reset code. Present outside production only, for an existing account; never for an unknown email, which keeps the response indistinguishable. It expires 60 seconds after it is issued.',
+    example: '048215',
   })
-  resetToken?: string;
-
-  @ApiPropertyOptional({
-    description:
-      'The full reset link, ready to open. Present outside production only.',
-    example: 'http://localhost:3000/api/v1/auth/reset-password?token=9b8c7d6e…',
-  })
-  resetLink?: string;
+  otp?: string;
 
   @ApiPropertyOptional({
     description:
@@ -132,19 +125,22 @@ export class MessageResponseDto {
 /** One live session, as shown on a "where am I signed in" screen. */
 export class SessionResponseDto {
   @ApiProperty({
-    description: 'Session id. Matches the `sid` claim of the current access token.',
+    description:
+      'Session id. Matches the `sid` claim of the current access token.',
   })
   id: string;
 
   @ApiProperty({
-    description: 'User agent of the client that created the session, as reported by that client.',
+    description:
+      'User agent of the client that created the session, as reported by that client.',
     nullable: true,
     type: String,
   })
   userAgent: string | null;
 
   @ApiProperty({
-    description: 'IP the session was created from, or null when it could not be determined.',
+    description:
+      'IP the session was created from, or null when it could not be determined.',
     nullable: true,
     type: String,
   })

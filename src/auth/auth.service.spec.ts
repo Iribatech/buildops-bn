@@ -780,7 +780,7 @@ describe('AuthService', () => {
       });
 
       expect(result.message).toBe(
-        'If an account with that email exists, a reset link was sent',
+        'If an account with that email exists, a reset code was sent',
       );
 
       expect(userService.setResetToken).toHaveBeenCalledTimes(1);
@@ -790,20 +790,19 @@ describe('AuthService', () => {
 
       expect(userId).toBe('user-1');
       expect(storedToken).toMatch(/^[a-f0-9]{64}$/);
-      expect(expires).toBeInstanceOf(Date);
+      expect(expires.getTime()).toBeGreaterThan(Date.now());
+      expect(expires.getTime()).toBeLessThanOrEqual(Date.now() + 60_000);
 
-      const sentToken = mailService.sendResetPasswordEmail.mock
+      const sentOtp = mailService.sendResetPasswordEmail.mock
         .calls[0][1] as string;
 
+      expect(sentOtp).toMatch(/^\d{6}$/);
       expect(storedToken).toBe(
-        createHash('sha256').update(sentToken).digest('hex'),
+        createHash('sha256').update(sentOtp).digest('hex'),
       );
 
-      // Outside production the response carries the raw token and link, and
-      // says whether the mail actually left.
       expect(result).toMatchObject({
-        resetToken: sentToken,
-        resetLink: `http://localhost:3000/api/v1/auth/reset-password?token=${sentToken}`,
+        otp: sentOtp,
         emailSent: true,
       });
       expect(result.emailError).toBeUndefined();
@@ -817,32 +816,29 @@ describe('AuthService', () => {
       });
 
       expect(result.message).toBe(
-        'If an account with that email exists, a reset link was sent',
+        'If an account with that email exists, a reset code was sent',
       );
 
-      expect(result).not.toHaveProperty('resetToken');
-      expect(result).not.toHaveProperty('resetLink');
+      expect(result).not.toHaveProperty('otp');
       expect(userService.setResetToken).not.toHaveBeenCalled();
       expect(mailService.sendResetPasswordEmail).not.toHaveBeenCalled();
     });
   });
 
   describe('resetPassword', () => {
-    it('updates the password for a valid token', async () => {
-      userService.findByResetToken.mockResolvedValue({
+    it('updates the password for a valid code', async () => {
+      const otp = '048215';
+      userService.findByEmail.mockResolvedValue({
         ...mockUser,
+        resetToken: createHash('sha256').update(otp).digest('hex'),
         resetTokenExpires: new Date(Date.now() + 60_000),
       });
 
-      const token = signedToken('password_reset', { sub: 'user-1' });
       const result = await authService.resetPassword({
-        token,
+        email: 'test@example.com',
+        otp,
         password: 'new-password',
       });
-
-      expect(userService.findByResetToken).toHaveBeenCalledWith(
-        createHash('sha256').update(token).digest('hex'),
-      );
 
       expect(userService.updatePassword).toHaveBeenCalledWith(
         'user-1',
@@ -852,12 +848,17 @@ describe('AuthService', () => {
       expect(result.message).toBe('Password reset successfully');
     });
 
-    it('throws BadRequestException for an invalid token', async () => {
-      userService.findByResetToken.mockResolvedValue(null);
+    it('throws BadRequestException for an invalid code', async () => {
+      userService.findByEmail.mockResolvedValue({
+        ...mockUser,
+        resetToken: createHash('sha256').update('048215').digest('hex'),
+        resetTokenExpires: new Date(Date.now() + 60_000),
+      });
 
       await expect(
         authService.resetPassword({
-          token: 'bad-token',
+          email: 'test@example.com',
+          otp: '000000',
           password: 'new-password',
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
@@ -865,15 +866,18 @@ describe('AuthService', () => {
       expect(userService.updatePassword).not.toHaveBeenCalled();
     });
 
-    it('throws BadRequestException for an expired token', async () => {
-      userService.findByResetToken.mockResolvedValue({
+    it('throws BadRequestException for an expired code', async () => {
+      const otp = '048215';
+      userService.findByEmail.mockResolvedValue({
         ...mockUser,
+        resetToken: createHash('sha256').update(otp).digest('hex'),
         resetTokenExpires: new Date(Date.now() - 1000),
       });
 
       await expect(
         authService.resetPassword({
-          token: signedToken('password_reset'),
+          email: 'test@example.com',
+          otp,
           password: 'new-password',
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
@@ -883,61 +887,50 @@ describe('AuthService', () => {
   });
 
   describe('validateResetToken', () => {
-    it('accepts a live token without consuming it', async () => {
-      userService.findByResetToken.mockResolvedValue({
+    it('accepts a live code without consuming it', async () => {
+      const otp = '048215';
+      userService.findByEmail.mockResolvedValue({
         ...mockUser,
+        resetToken: createHash('sha256').update(otp).digest('hex'),
         resetTokenExpires: new Date(Date.now() + 60_000),
       });
 
-      const token = signedToken('password_reset', { sub: 'user-1' });
-      const result = await authService.validateResetToken(token);
-
-      expect(userService.findByResetToken).toHaveBeenCalledWith(
-        createHash('sha256').update(token).digest('hex'),
+      const result = await authService.validateResetToken(
+        'test@example.com',
+        otp,
       );
-      expect(result.message).toContain('Reset token is valid');
 
-      // Checking is not resetting: nothing about the account may change.
+      expect(result.message).toContain('Reset code is valid');
       expect(userService.updatePassword).not.toHaveBeenCalled();
       expect(userService.setResetToken).not.toHaveBeenCalled();
     });
 
-    it('throws BadRequestException when the token is missing', async () => {
-      await expect(authService.validateResetToken('')).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+    it('throws BadRequestException when the code is missing', async () => {
+      await expect(
+        authService.validateResetToken('test@example.com', ''),
+      ).rejects.toBeInstanceOf(BadRequestException);
 
-      expect(userService.findByResetToken).not.toHaveBeenCalled();
+      expect(userService.findByEmail).not.toHaveBeenCalled();
     });
 
-    it('throws BadRequestException for an unknown token', async () => {
-      userService.findByResetToken.mockResolvedValue(null);
+    it('throws BadRequestException for an unknown code', async () => {
+      userService.findByEmail.mockResolvedValue(null);
 
       await expect(
-        authService.validateResetToken(signedToken('password_reset')),
+        authService.validateResetToken('missing@example.com', '048215'),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('throws BadRequestException for a token signed for another purpose', async () => {
-      userService.findByResetToken.mockResolvedValue(null);
-
-      await expect(
-        authService.validateResetToken(
-          signedToken('email_verification', { sub: 'user-1' }),
-        ),
-      ).rejects.toBeInstanceOf(BadRequestException);
-
-      expect(userService.findByResetToken).not.toHaveBeenCalled();
-    });
-
-    it('throws BadRequestException for an expired token', async () => {
-      userService.findByResetToken.mockResolvedValue({
+    it('throws BadRequestException for an expired code', async () => {
+      const otp = '048215';
+      userService.findByEmail.mockResolvedValue({
         ...mockUser,
+        resetToken: createHash('sha256').update(otp).digest('hex'),
         resetTokenExpires: new Date(Date.now() - 1000),
       });
 
       await expect(
-        authService.validateResetToken(signedToken('password_reset')),
+        authService.validateResetToken('test@example.com', otp),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
   });

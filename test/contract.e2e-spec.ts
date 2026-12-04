@@ -641,15 +641,25 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'post',
         '/auth/reset-password',
-        (req) => req.send({ token: 'short', password: 'Someone123!' }),
+        (req) =>
+          req.send({
+            email: 'someone@gmail.com',
+            otp: '12345',
+            password: 'Someone123!',
+          }),
         '400',
-        'token too short',
+        'code too short',
       );
 
       await probe(
         'post',
         '/auth/reset-password',
-        (req) => req.send({ token: 'a'.repeat(40), password: 'short' }),
+        (req) =>
+          req.send({
+            email: 'someone@gmail.com',
+            otp: '048215',
+            password: 'short',
+          }),
         '400',
         'password too short',
       );
@@ -657,9 +667,14 @@ describe('published contract vs runtime (e2e)', () => {
       const unknown = await probe(
         'post',
         '/auth/reset-password',
-        (req) => req.send({ token: 'b'.repeat(40), password: 'Someone123!' }),
+        (req) =>
+          req.send({
+            email: 'ghost@nowhere.io',
+            otp: '048215',
+            password: 'Someone123!',
+          }),
         '400',
-        'unknown token',
+        'unknown code',
       );
       expect(unknown.body.error).toBe('Bad Request');
 
@@ -677,18 +692,16 @@ describe('published contract vs runtime (e2e)', () => {
 
       // Outside production the body carries the raw token and link too, and
       // reports whether the send actually happened.
-      expect(reset.body.resetToken).toBe(mail.reset);
-      expect(reset.body.resetLink).toContain(mail.reset);
+      expect(reset.body.otp).toBe(mail.reset);
+      expect(reset.body.otp).toMatch(/^\d{6}$/);
       expect(reset.body.emailSent).toBe(true);
 
-      // The emailed link answers 200 rather than 404, and checking it must not
-      // consume the token the POST below is about to use.
       await probe(
         'get',
         '/auth/reset-password',
-        (req) => req.query({ token: mail.reset }),
+        (req) => req.query({ email: resetEmail, otp: mail.reset }),
         '200',
-        'live reset token',
+        'live reset code',
       );
 
       await probe(
@@ -696,15 +709,20 @@ describe('published contract vs runtime (e2e)', () => {
         '/auth/reset-password',
         (req) => req,
         '400',
-        'missing reset token',
+        'missing reset code',
       );
 
       const success = await probe(
         'post',
         '/auth/reset-password',
-        (req) => req.send({ token: mail.reset, password: 'BrandNew123' }),
+        (req) =>
+          req.send({
+            email: resetEmail,
+            otp: mail.reset,
+            password: 'BrandNew123',
+          }),
         '201',
-        'valid token',
+        'valid code',
       );
       expect(success.body).toEqual({ message: 'Password reset successfully' });
 
@@ -717,7 +735,12 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'post',
         '/auth/reset-password',
-        (req) => req.send({ token: mail.reset, password: 'Another123' }),
+        (req) =>
+          req.send({
+            email: resetEmail,
+            otp: mail.reset,
+            password: 'Another123',
+          }),
         '400',
         'replayed token',
       );
@@ -2582,7 +2605,13 @@ describe('published contract vs runtime (e2e)', () => {
     });
 
     it('GET /invitations/accept returns 200, 400 and 409', async () => {
-      await probe('get', '/invitations/accept', (req) => req, '400', 'no token');
+      await probe(
+        'get',
+        '/invitations/accept',
+        (req) => req,
+        '400',
+        'no token',
+      );
 
       await probe(
         'get',
@@ -3188,8 +3217,7 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'post',
         '/departments',
-        (req) =>
-          asOwner(req).send({ name: 'Procurement', status: 'inactive' }),
+        (req) => asOwner(req).send({ name: 'Procurement', status: 'inactive' }),
         '400',
         'status is controlled by activate/deactivate',
       );
@@ -3498,9 +3526,9 @@ describe('published contract vs runtime (e2e)', () => {
         (req) => asOwner(req),
         '200',
       );
-      expect(
-        listed.body.items.map((row: { id: string }) => row.id),
-      ).toEqual(expect.arrayContaining([employeeId, secondEmployeeId]));
+      expect(listed.body.items.map((row: { id: string }) => row.id)).toEqual(
+        expect.arrayContaining([employeeId, secondEmployeeId]),
+      );
 
       await probe(
         'get',
@@ -4000,9 +4028,7 @@ describe('published contract vs runtime (e2e)', () => {
         (req) => asOwner(req),
         '200',
       );
-      expect(
-        listed.body.items.map((row: { id: string }) => row.id),
-      ).toEqual(
+      expect(listed.body.items.map((row: { id: string }) => row.id)).toEqual(
         expect.arrayContaining([
           leaveRequestId,
           pendingRequestId,
@@ -4240,8 +4266,7 @@ describe('published contract vs runtime (e2e)', () => {
       const cancelled = await probe(
         'post',
         `/leave-requests/${cancelledRequestId}/cancel`,
-        (req) =>
-          asOwner(req).send({ decisionNote: 'Plans changed.' }),
+        (req) => asOwner(req).send({ decisionNote: 'Plans changed.' }),
         '200',
       );
       expect(cancelled.body.status).toBe('cancelled');
@@ -4485,9 +4510,9 @@ describe('published contract vs runtime (e2e)', () => {
         (req) => asOwner(req),
         '200',
       );
-      expect(
-        listed.body.items.map((row: { id: string }) => row.id),
-      ).toEqual(expect.arrayContaining([reviewId, unratedReviewId]));
+      expect(listed.body.items.map((row: { id: string }) => row.id)).toEqual(
+        expect.arrayContaining([reviewId, unratedReviewId]),
+      );
 
       await probe(
         'get',
@@ -5544,7 +5569,12 @@ describe('published contract vs runtime (e2e)', () => {
     });
 
     it('GET /subtasks returns 200, 401 and 403', async () => {
-      const feed = await probe('get', '/subtasks', (req) => asOwner(req), '200');
+      const feed = await probe(
+        'get',
+        '/subtasks',
+        (req) => asOwner(req),
+        '200',
+      );
       expect(Array.isArray(feed.body.items)).toBe(true);
 
       await probe('get', '/subtasks', (req) => req, '401', 'no token');
@@ -6185,12 +6215,7 @@ describe('published contract vs runtime (e2e)', () => {
       it('GET /projects/{projectId}/human-resources returns 200, 400, 401, 403 and 404', async () => {
         const path = `/projects/${projectId}/human-resources`;
 
-        const listed = await probe(
-          'get',
-          path,
-          (req) => asOwner(req),
-          '200',
-        );
+        const listed = await probe('get', path, (req) => asOwner(req), '200');
         expect(
           listed.body.items.map((row: { id: string }) => row.id),
         ).toContain(humanResourceId);
@@ -6222,12 +6247,7 @@ describe('published contract vs runtime (e2e)', () => {
       it('GET /projects/{projectId}/human-resources/{humanResourceId} returns 200, 401, 403 and 404', async () => {
         const path = `/projects/${projectId}/human-resources/${humanResourceId}`;
 
-        const found = await probe(
-          'get',
-          path,
-          (req) => asOwner(req),
-          '200',
-        );
+        const found = await probe('get', path, (req) => asOwner(req), '200');
         expect(found.body).toMatchObject({
           id: humanResourceId,
           name: 'Jordan Ellis',
@@ -6274,8 +6294,7 @@ describe('published contract vs runtime (e2e)', () => {
         await probe(
           'patch',
           path,
-          (req) =>
-            asOwner(req).send({ allocationPercent: 0 }),
+          (req) => asOwner(req).send({ allocationPercent: 0 }),
           '400',
           'allocation below one percent',
         );
@@ -6459,8 +6478,7 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'post',
         '/milestones',
-        (req) =>
-          asOwner(req).send({ projectId: missingId, name: 'Ghost' }),
+        (req) => asOwner(req).send({ projectId: missingId, name: 'Ghost' }),
         '404',
         'unknown project',
       );
@@ -6486,9 +6504,9 @@ describe('published contract vs runtime (e2e)', () => {
         (req) => asOwner(req),
         '200',
       );
-      expect(listed.body.items.map((item: { id: string }) => item.id)).toContain(
-        milestoneId,
-      );
+      expect(
+        listed.body.items.map((item: { id: string }) => item.id),
+      ).toContain(milestoneId);
 
       await probe(
         'get',
@@ -6679,7 +6697,13 @@ describe('published contract vs runtime (e2e)', () => {
       ]) {
         await probe('get', path, (req) => asOwner(req), '200');
         await probe('get', path, (req) => req, '401', 'no token');
-        await probe('get', path, (req) => asOutsider(req), '403', 'not a member');
+        await probe(
+          'get',
+          path,
+          (req) => asOutsider(req),
+          '403',
+          'not a member',
+        );
       }
 
       for (const path of [
@@ -6832,8 +6856,7 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'post',
         '/comments',
-        (req) =>
-          asOwner(req).send({ subtaskId, content: 'Subtask note' }),
+        (req) => asOwner(req).send({ subtaskId, content: 'Subtask note' }),
         '201',
         'on a subtask',
       );
@@ -6844,16 +6867,17 @@ describe('published contract vs runtime (e2e)', () => {
         `/comments/task/${taskId}`,
         `/comments/subtask/${subtaskId}`,
       ]) {
-        const listed = await probe(
-          'get',
-          path,
-          (req) => asOwner(req),
-          '200',
-        );
+        const listed = await probe('get', path, (req) => asOwner(req), '200');
         expect(listed.body.items.length).toBeGreaterThan(0);
 
         await probe('get', path, (req) => req, '401', 'no token');
-        await probe('get', path, (req) => asOutsider(req), '403', 'not a member');
+        await probe(
+          'get',
+          path,
+          (req) => asOutsider(req),
+          '403',
+          'not a member',
+        );
       }
     });
 
@@ -6967,8 +6991,7 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'post',
         '/attachments/upload',
-        (req) =>
-          asOwner(req).attach('file', Buffer.from('hello'), 'hello.txt'),
+        (req) => asOwner(req).attach('file', Buffer.from('hello'), 'hello.txt'),
         '400',
         'no target',
       );
@@ -6987,12 +7010,10 @@ describe('published contract vs runtime (e2e)', () => {
         'post',
         '/attachments/upload',
         (req) =>
-          asOwner(req)
-            .query({ taskId })
-            .attach('file', Buffer.from('hello'), {
-              filename: 'hello.txt',
-              contentType: 'text/plain',
-            }),
+          asOwner(req).query({ taskId }).attach('file', Buffer.from('hello'), {
+            filename: 'hello.txt',
+            contentType: 'text/plain',
+          }),
         '201',
       );
       attachmentId = uploaded.body.id;
@@ -7237,8 +7258,7 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'get',
         '/chat/channels/scope',
-        (req) =>
-          asOwner(req).query({ type: 'project', projectId: missingId }),
+        (req) => asOwner(req).query({ type: 'project', projectId: missingId }),
         '404',
         'unknown project',
       );
@@ -8229,9 +8249,12 @@ describe('published contract vs runtime (e2e)', () => {
      * caller who is not a member.
      */
     it('GET /settings/me returns 200 for the token owner and 401 without a token', async () => {
-      const mine = await probe('get', '/settings/me', (req) =>
-        auth(ownerToken, req),
-      '200');
+      const mine = await probe(
+        'get',
+        '/settings/me',
+        (req) => auth(ownerToken, req),
+        '200',
+      );
       expect(mine.body.userId).toEqual(expect.any(String));
       // Created on first read, so the response is complete rather than sparse.
       expect(mine.body.theme).toEqual(expect.any(String));
@@ -8250,9 +8273,13 @@ describe('published contract vs runtime (e2e)', () => {
     });
 
     it('PATCH /settings/me returns 200, 400 for a bad value and 401 without a token', async () => {
-      const updated = await probe('patch', '/settings/me', (req) =>
-        auth(ownerToken, req).send({ theme: 'dark', digestFrequency: 'off' }),
-      '200');
+      const updated = await probe(
+        'patch',
+        '/settings/me',
+        (req) =>
+          auth(ownerToken, req).send({ theme: 'dark', digestFrequency: 'off' }),
+        '200',
+      );
       expect(updated.body.theme).toBe('dark');
       expect(updated.body.digestFrequency).toBe('off');
 
@@ -8281,9 +8308,7 @@ describe('published contract vs runtime (e2e)', () => {
         '200',
       );
       expect(settings.body.organizationId).toBe(organizationId);
-      expect(settings.body.workingDayStartMinutes).toEqual(
-        expect.any(Number),
-      );
+      expect(settings.body.workingDayStartMinutes).toEqual(expect.any(Number));
 
       await probe(
         'get',
@@ -8383,9 +8408,12 @@ describe('published contract vs runtime (e2e)', () => {
       const email = 'contract-account@example.com';
       const token = await verifiedUser(email);
 
-      const mine = await probe('get', '/settings/account', (req) =>
-        auth(token, req),
-      '200');
+      const mine = await probe(
+        'get',
+        '/settings/account',
+        (req) => auth(token, req),
+        '200',
+      );
       expect(mine.body).toMatchObject({
         email,
         isVerified: true,
@@ -8583,7 +8611,9 @@ describe('published contract vs runtime (e2e)', () => {
       );
       expect(closed.body).toEqual({ message: 'Account deleted' });
 
-      const unconfirmed = await verifiedUser('contract-delete-noconfirm@example.com');
+      const unconfirmed = await verifiedUser(
+        'contract-delete-noconfirm@example.com',
+      );
       await probe(
         'delete',
         '/settings/account',
@@ -8882,8 +8912,7 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'patch',
         `/documents/${documentId}`,
-        (req) =>
-          asOwner(req).send({ body: 'Stale overwrite.', revision: 1 }),
+        (req) => asOwner(req).send({ body: 'Stale overwrite.', revision: 1 }),
         '409',
         'stale revision',
       );
@@ -9229,8 +9258,7 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'post',
         '/attachments/document/00000000-0000-4000-8000-000000000000',
-        (req) =>
-          asOwner(req).attach('file', Buffer.from('hello'), 'hello.txt'),
+        (req) => asOwner(req).attach('file', Buffer.from('hello'), 'hello.txt'),
         '404',
         'unknown document',
       );
@@ -9461,7 +9489,12 @@ describe('published contract vs runtime (e2e)', () => {
       auth(token, req).set('x-organization-id', organization);
 
     it('GET /notifications returns 200, 401 and 403', async () => {
-      const mine = await probe('get', '/notifications', (req) => asSelf(req), '200');
+      const mine = await probe(
+        'get',
+        '/notifications',
+        (req) => asSelf(req),
+        '200',
+      );
       // A fresh organization has nothing to report, and the route says so with
       // an empty page rather than a 404.
       expect(mine.body.items).toEqual([]);
@@ -9470,7 +9503,8 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'get',
         '/notifications',
-        (req) => auth(outsiderToken, req).set('x-organization-id', organization),
+        (req) =>
+          auth(outsiderToken, req).set('x-organization-id', organization),
         '403',
         'not a member of this organization',
       );
@@ -9495,19 +9529,32 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'get',
         '/notifications/unread-count',
-        (req) => auth(outsiderToken, req).set('x-organization-id', organization),
+        (req) =>
+          auth(outsiderToken, req).set('x-organization-id', organization),
         '403',
         'not a member of this organization',
       );
     });
 
     it('POST /notifications/read-all returns 200, 401 and 403', async () => {
-      await probe('post', '/notifications/read-all', (req) => asSelf(req), '200');
-      await probe('post', '/notifications/read-all', (req) => req, '401', 'no token');
       await probe(
         'post',
         '/notifications/read-all',
-        (req) => auth(outsiderToken, req).set('x-organization-id', organization),
+        (req) => asSelf(req),
+        '200',
+      );
+      await probe(
+        'post',
+        '/notifications/read-all',
+        (req) => req,
+        '401',
+        'no token',
+      );
+      await probe(
+        'post',
+        '/notifications/read-all',
+        (req) =>
+          auth(outsiderToken, req).set('x-organization-id', organization),
         '403',
         'not a member of this organization',
       );
@@ -9533,7 +9580,8 @@ describe('published contract vs runtime (e2e)', () => {
       await probe(
         'post',
         '/notifications/00000000-0000-4000-8000-000000000000/read',
-        (req) => auth(outsiderToken, req).set('x-organization-id', organization),
+        (req) =>
+          auth(outsiderToken, req).set('x-organization-id', organization),
         '403',
         'not a member of this organization',
       );

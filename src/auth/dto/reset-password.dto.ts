@@ -1,19 +1,30 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import {
   PASSWORD_PATTERN,
   PASSWORD_RULE_MESSAGE,
 } from '../../common/password.js';
 
 export class ResetPasswordDto {
+  @ApiProperty({ example: 'someone@gmail.com' })
+  @IsEmail()
+  @MaxLength(255)
+  email: string;
+
   @ApiProperty({
-    description: 'Password reset token received by email',
-    example: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MmQ…c5Vw',
+    description:
+      'Six-digit code from the reset email. It expires 60 seconds after it is sent.',
+    example: '048215',
   })
   @IsString()
-  @MinLength(10)
-  @MaxLength(2048)
-  token: string;
+  @Matches(/^\d{6}$/, { message: 'otp must be a 6-digit code' })
+  otp: string;
 
   @ApiProperty({ example: 'newSecurePass1', minLength: 8 })
   @IsString()
