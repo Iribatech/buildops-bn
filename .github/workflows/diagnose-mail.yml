@@ -43,8 +43,15 @@ jobs:
             port=${endpoint##*:}
             if timeout 5 bash -c ":</dev/tcp/$host/$port" 2>/dev/null; then echo "$endpoint reachable"; else echo "$endpoint blocked"; fi
           done
+          echo "container mail settings:"
+          docker compose -f docker-compose.prod.yml exec -T api sh -c 'env' </dev/null | awk '
+            $0 ~ /^(SMTP_HOST|SMTP_PORT|SMTP_SECURE|SMTP_USER|EMAIL_FROM)=/ { print }
+            $0 ~ /^(SMTP_PASSWORD|BREVO_API_KEY)=/ {
+              split($0, a, "=")
+              print a[1] "=" (length(a[2]) ? "set" : "empty")
+            }
+          ' | sort
           curl -sS -o /dev/null -w "forgot-password HTTP %{http_code}\n" -X POST http://127.0.0.1:3100/api/v1/auth/forgot-password -H "Content-Type: application/json" -d '{"email":"gavinahishakiye32@gmail.com"}'
-          docker compose -f docker-compose.prod.yml exec -T api env | grep -E '^(SMTP_HOST|SMTP_PORT|SMTP_SECURE|SMTP_USER|EMAIL_FROM)=' | sort
-          sleep 20
-          docker compose -f docker-compose.prod.yml logs --since 2m api | grep -E 'MailService|SMTP' || true
+          sleep 8
+          docker compose -f docker-compose.prod.yml logs --since 3m api </dev/null | grep -E 'MailService|SMTP' || true
           REMOTE
