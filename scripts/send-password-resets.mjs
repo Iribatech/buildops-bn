@@ -8,9 +8,14 @@ const setting = (key) => {
   return value ? value : undefined;
 };
 
-const baseUrl = setting('APP_BASE_URL')?.replace(/\/+$/, '');
+const configured = setting('APP_BASE_URL')?.replace(/\/+$/, '');
+const override = setting('RESET_LINK_ORIGIN')?.replace(/\/+$/, '');
+const baseUrl =
+  configured && !/localhost|127\.0\.0\.1/.test(configured) ? configured : override;
 if (!baseUrl || /localhost|127\.0\.0\.1/.test(baseUrl)) {
-  console.error(`Refusing to send. APP_BASE_URL is "${baseUrl ?? ''}".`);
+  console.error(
+    `Refusing to send. APP_BASE_URL is "${configured ?? ''}" and no public RESET_LINK_ORIGIN was given.`,
+  );
   process.exit(1);
 }
 
